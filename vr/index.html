@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VR-входящие</title>
+<meta name="description" content="Последняя VR-сцена Вешни для Meta Quest">
+<style>
+:root{--bg:#0B0C0E;--card:#1C1C1E;--ink:#FFFFFF;--muted:#AEAEB2;--accent:#0A84FF;--fill:#0A6CD6;--rule:rgba(84,84,88,.65);color-scheme:dark;
+  --body:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.4 var(--body);-webkit-font-smoothing:antialiased}
+.app{max-width:760px;margin:0 auto;padding:40px 24px 48px;display:flex;flex-direction:column;gap:20px}
+h1{margin:0;font-size:40px;line-height:1.05;letter-spacing:-.01em}
+.sub{margin:6px 0 0;color:var(--muted);font-size:18px}
+.main{background:var(--card);border-radius:24px;padding:28px;display:flex;flex-direction:column;gap:12px;box-shadow:inset 0 0 0 3px var(--accent)}
+.tag{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#4DA3FF}
+.main h2{margin:0;font-size:34px;line-height:1.1}
+.main p{margin:0;color:var(--muted)}
+.go{display:flex;align-items:center;justify-content:center;min-height:96px;margin-top:8px;border-radius:20px;background:var(--fill);
+  color:#fff;font-size:30px;font-weight:700;text-decoration:none}
+.go:hover,.go:focus-visible{background:var(--accent);outline:none}
+.list{display:flex;flex-direction:column;gap:12px}
+.item{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:84px;padding:16px 22px;border-radius:18px;background:var(--card);
+  color:var(--ink);text-decoration:none}
+.item:hover,.item:focus-visible{box-shadow:inset 0 0 0 2px var(--accent);outline:none}
+.item b{font-size:24px}.item span{color:var(--muted);font-size:17px}
+.note{color:var(--muted);font-size:17px;margin:0}
+.err{color:#FF8F66}
+</style>
+</head>
+<body>
+<div class="app">
+  <div>
+    <h1>VR-входящие</h1>
+    <p class="sub">Сюда Вешня кладёт новые сцены. Сверху самая свежая.</p>
+  </div>
+  <div class="main" id="main" hidden>
+    <div class="tag">Последняя</div>
+    <h2 id="t"></h2>
+    <p id="n"></p>
+    <a class="go" id="go" href="#">Открыть</a>
+  </div>
+  <div class="list" id="list"></div>
+  <p class="note" id="msg">Загружаю…</p>
+  <p class="note">В сцене нажми кнопку VR: без нажатия браузер VR не запускает.</p>
+</div>
+<script>
+var main=document.getElementById('main'),list=document.getElementById('list'),msg=document.getElementById('msg');
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+function load(){
+  // cache-bust: GitHub Pages caches for 10 minutes
+  fetch('latest.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
+  .then(function(d){
+    var s=(d&&d.scenes)||[];
+    if(!s.length){main.hidden=true;list.replaceChildren();msg.textContent='Пока пусто.';msg.className='note';return;}
+    var top=s[0];
+    document.getElementById('t').textContent=top.title;
+    document.getElementById('n').textContent=top.note||'';
+    document.getElementById('go').href=top.path;
+    main.hidden=false;
+    list.replaceChildren();
+    s.slice(1).forEach(function(x){var a=el('a','item');a.href=x.path;a.appendChild(el('b',null,x.title));if(x.note)a.appendChild(el('span',null,x.note));list.appendChild(a);});
+    msg.textContent='';
+  }).catch(function(){msg.textContent='Не загрузилось. Проверь интернет и обнови страницу.';msg.className='note err';});
+}
+load();
+// the tab may stay open in the headset for days: refresh when it comes back into view
+document.addEventListener('visibilitychange',function(){if(!document.hidden)load();});
+window.addEventListener('focus',load);
+</script>
+</body>
+</html>

@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Копец в VR</title>
+<meta name="description" content="Kopiec Krakusa на рассвете 11.12.2026: панорама для Meta Quest и телефона">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0e14;overscroll-behavior:none}
+body{color:#fff;font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+canvas{display:block;touch-action:none;cursor:grab;outline:none}
+canvas.drag{cursor:grabbing}
+[hidden]{display:none!important}
+.glass{background:rgba(10,14,22,.58);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#hud{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  padding:12px max(16px,env(safe-area-inset-right)) calc(14px + max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))) max(16px,env(safe-area-inset-left));pointer-events:none}
+#hud>*{pointer-events:auto}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:999px;border:0;color:#fff;
+  font:600 15px/1 inherit;font-family:inherit;letter-spacing:-.01em;cursor:pointer}
+.chip[aria-pressed="true"]{background:rgba(255,214,150,.92);color:#1a1206}
+#compass{cursor:default;font-variant-numeric:tabular-nums;min-width:96px;pointer-events:none}
+#VRButton{position:static!important;left:auto!important;bottom:auto!important;width:auto!important;opacity:1!important;
+  display:inline-flex!important;align-items:center;justify-content:center;min-height:44px!important;padding:0 20px!important;
+  border:0!important;border-radius:999px!important;background:#fff!important;color:#0b0e14!important;
+  font:700 15px/1 -apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif!important;cursor:pointer}
+#VRButton.off{display:none!important}
+#hint{position:fixed;left:50%;bottom:calc(76px + max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px)));transform:translateX(-50%);
+  padding:8px 14px;border-radius:999px;font-size:14px;color:rgba(255,255,255,.92);white-space:nowrap;pointer-events:none;transition:opacity .6s}
+#hint.gone{opacity:0}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#0b0e14;transition:opacity .6s;z-index:5}
+#load.gone{opacity:0;pointer-events:none}
+#load p{margin:0;font-size:15px;color:rgba(255,255,255,.75)}
+#load b{display:block;font-size:22px;font-weight:700;color:#fff;margin-bottom:6px;letter-spacing:-.01em}
+#toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);padding:10px 16px;border-radius:12px;font-size:14px;z-index:6;max-width:calc(100% - 32px);text-align:center}
+</style>
+</head>
+<body>
+<div id="load"><div style="text-align:center;padding:24px"><b>Kopiec Krakusa</b><p id="loadText">Загружаю панораму</p></div></div>
+<div id="hint" class="glass gone">Тяни, чтобы осмотреться</div>
+<div id="toast" class="glass" hidden></div>
+<div id="hud">
+  <div id="compass" class="chip glass" aria-live="off">ЮВ 128°</div>
+  <button id="gyro" class="chip glass" type="button" aria-pressed="false" hidden>Гироскоп</button>
+  <div id="sharp" class="chip glass" style="cursor:default;font-weight:500;color:rgba(255,255,255,.8)" hidden>Подгружаю чёткую версию</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+/* ---------------------------------------------------------------------------------------------
+   CONFIG. Everything needed to swap or recalibrate the photos lives here.
+   Bearings are true bearings in degrees (north 0, east 90), elevations in degrees above eye level.
+   Pixel numbers (degPerPx, horizon rows) refer to the pixel grid width x height, which is the
+   full-resolution iPhone original; the tiles can be any resolution, they are mapped by fraction.
+   Calibration 12.12.2026 (joint least squares, residuals under 0.4 deg):
+     east IMG_4502: x=1752 EC Łęg 260 m chimney 62.9 / x=4380 chimney 90.1 / x=8663 RTCN Chorągwica 135.0 /
+                    x=9390 mast 142.5 / x=14961 red-white 100 m chimney 199.7
+     west IMG_4503: x=979 same chimney 199.7 / x=8417 SLR Krzemionki 276.4 / x=9574 RON Malczewskiego 288.6 /
+                    x=9886 Kopiec Kościuszki 292.0 / x=12475 Wawel, Baszta Senatorska 318.8
+     overlap east x 14400..16000 = west x 418..2026 (SIFT on the distant skyline), mismatch under 0.02 deg.
+   Horizon rows: eye level estimated from chimney and tower tops of known height plus the flat
+   eastern horizon; the west photo is tilted about 1 deg, hence the per-column table.
+--------------------------------------------------------------------------------------------- */
+const CONFIG = {
+  viewpoint: { lat: 50.0381, lon: 19.9584 },   // Kopiec Krakusa summit
+  eye: 1.7,              // eye height above the summit ground, m
+  radius: 200,           // photo cylinder radius, m (far enough for stereo to read as distance)
+  groundDrop: 4,         // how fast the projected lower part of the photo falls away from the summit (0 = flat floor)
+  startBearing: 128,     // first view: towards the sunrise
+  sun: { bearing: 127.5, elev: 1.6 },          // glow; sunrise 07:29 at 126.3 deg, at the photo time 07:50 130.4 deg / +1.9 deg
+  panoramas: [           // drawn in this order: east goes over west in the overlap
+    {
+      id: 'west',        // IMG_4503, 11.12.2026 07:50:08, Liban, Krzemionki, Wawel, Old Town
+      width: 16198, height: 3682,
+      degPerPx: 0.010334, yaw: 189.71,          // bearing(x) = yaw + x * degPerPx: 189.7 .. 357.1 deg
+      vfov: null,        // null: cylindrical, vertical scale = horizontal (gives +15.5 / -21.2 deg); or set degrees
+      horizon: [[0,1430],[979,1427],[2026,1421],[5000,1480],[8417,1540],[9886,1550],[12475,1510],[16198,1510]],
+      feather: { left: 1, right: 9, top: 3, bottom: 1.2 },  // soft edges, degrees
+      tiles: ['img/west-1.jpg', 'img/west-2.jpg'],
+      preview: 'img/west-preview.jpg'
+    },
+    {
+      id: 'east',        // IMG_4502, 11.12.2026 07:49:57, Nowa Huta, sunrise, Płaszów
+      width: 16062, height: 3812,
+      degPerPx: 0.010360, yaw: 44.865,          // 44.9 .. 211.3 deg; north 357..45 has no photo
+      vfov: null,        // gives +15.4 / -22.5 deg
+      horizon: [[0,1555],[1752,1558],[8663,1515],[14961,1549],[16062,1549]],
+      feather: { left: 9, right: 12, top: 3, bottom: 1.2 },  // right: crossfade into west over the overlap
+      tiles: ['img/east-1.jpg', 'img/east-2.jpg'],
+      preview: 'img/east-preview.jpg'
+    }
+  ],
+  // lift: length of the pin line, degrees
+  labels: [
+    { text: 'Тут встало солнце, 07:29', bearing: 126.3, elev: 0.3, lift: 8, warm: true },
+    { text: 'ТЭЦ Łęg', bearing: 62.9, elev: 2.6, lift: 4 },
+    { text: 'Карьер Liban', bearing: 213, elev: -3.3, lift: 9 },
+    { text: 'Телевышка Krzemionki', bearing: 276.4, elev: 2.0, lift: 4.5 },
+    { text: 'Вавель и Старый город', bearing: 318, elev: 0.3, lift: 6.5 }
+  ],
+  title: 'Kopiec Krakusa, 11.12.2026, рассвет'
+};
+
+/* --------------------------------------------------------------------------------------------- */
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const $ = (id) => document.getElementById(id);
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function table(tab, x) {
+  if (x <= tab[0][0]) return tab[0][1];
+  for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) {
+    const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return tab[tab.length - 1][1];
+}
+const wrap360 = (b) => ((b % 360) + 360) % 360;
+
+// Telegram mini app glue
+const tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.platform !== 'unknown' ? window.Telegram.WebApp : null;
+if (tg) {
+  try { tg.ready(); tg.expand(); } catch (e) {}
+  try { if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes(); } catch (e) {}
+  try { tg.setHeaderColor('#0b0e14'); tg.setBackgroundColor('#0b0e14'); } catch (e) {}
+  try { tg.BackButton.show(); tg.BackButton.onClick(() => { location.href = '../'; }); } catch (e) {}
+}
+
+// per-panorama derived numbers
+for (const p of CONFIG.panoramas) {
+  p.f = 180 / (Math.PI * p.degPerPx);                    // px per radian, horizontal
+  if (p.vfov) {                                          // solve vertical px per radian for the given vertical FOV
+    const h = table(p.horizon, p.width / 2); let lo = 100, hi = 1e7;
+    for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; const v = (Math.atan(h / m) + Math.atan((p.height - h) / m)) * R2D; if (v > p.vfov) lo = m; else hi = m; }
+    p.fv = (lo + hi) / 2;
+  } else p.fv = p.f;
+  const h = table(p.horizon, p.width / 2);
+  p.topDeg = Math.atan(h / p.fv) * R2D; p.botDeg = Math.atan((p.height - h) / p.fv) * R2D;
+  p.fe = { l: Math.max(1, p.feather.left / p.degPerPx), r: Math.max(1, p.feather.right / p.degPerPx),
+           t: Math.max(1, p.feather.top * D2R * p.fv), b: Math.max(1, p.feather.bottom * D2R * p.fv) };
+}
+const topElevDeg = Math.min(...CONFIG.panoramas.map(p => p.topDeg));
+console.info('[krakus-vr] panoramas', CONFIG.panoramas.map(p => `${p.id}: ${p.yaw.toFixed(1)}..${wrap360(p.yaw + p.width * p.degPerPx).toFixed(1)} deg, vertical +${p.topDeg.toFixed(1)} / -${p.botDeg.toFixed(1)} deg`).join('; '));
+
+/* ------------------------------------------ renderer ----------------------------------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+try { renderer.xr.setFoveation(0.5); } catch (e) {}
+document.body.prepend(renderer.domElement);
+renderer.domElement.tabIndex = 0;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 2000);
+camera.rotation.order = 'YXZ';
+camera.position.set(0, CONFIG.eye, 0);
+
+// The world is turned so that startBearing is straight ahead (-Z). Snap turn changes worldYaw.
+const world = new THREE.Group();
+scene.add(world);
+let worldYaw = CONFIG.startBearing;
+world.rotation.y = worldYaw * D2R;
+
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+// direction for a bearing/elevation in world-local coordinates (north = -Z, east = +X)
+function dirOf(bearing, elev, out = new THREE.Vector3()) {
+  const b = bearing * D2R, e = elev * D2R;
+  return out.set(Math.cos(e) * Math.sin(b), Math.sin(e), -Math.cos(e) * Math.cos(b));
+}
+
+/* -------------------- colours sampled from the photos: dome, gap fill, colour match ------------------ */
+// azTex, 360 x 4: row 0 sky at the photo top, row 1 sky just above the skyline, row 2 land just below it,
+// row 3 ground at the photo bottom (used above and below the photos and under the feet).
+// profTex, 2 x PROF_N: vertical colour profile (by elevation) of the two photo edges that face the
+// uncovered north sector; the dome blends them across the gap, a defocused continuation of the view.
+const AZ = 360, PROF_N = 192, PROF_LO = -26, PROF_HI = 22;       // profile rows span PROF_LO..PROF_HI deg
+const azData = new Uint8Array(AZ * 4 * 4);
+const defaults = [[150, 175, 205], [165, 178, 192], [78, 82, 90], [116, 98, 96]];
+for (let r = 0; r < 4; r++) for (let i = 0; i < AZ; i++) azData.set([...defaults[r], 255], (r * AZ + i) * 4);
+const azTex = new THREE.DataTexture(azData, AZ, 4, THREE.RGBAFormat, THREE.UnsignedByteType);
+const profData = new Uint8Array(2 * PROF_N * 4).fill(128);
+const profTex = new THREE.DataTexture(profData, 2, PROF_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+for (const t of [azTex, profTex]) {
+  t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+}
+azTex.wrapS = THREE.RepeatWrapping; profTex.wrapS = THREE.ClampToEdgeWrapping;
+
+const toLin = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; toLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+const toSrgb = (l) => { const c = l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055; return Math.round(Math.min(1, Math.max(0, c)) * 255); };
+function featherX(p, x) { return smooth(0, p.fe.l, x) * (1 - smooth(p.width - p.fe.r, p.width, x)); }
+const bearingOf = (p, x) => p.yaw + x * p.degPerPx;
+const xOf = (p, b) => (b - p.yaw) / p.degPerPx;
+// colour match ramp: gain is full at x = ramp.x, fades to 1 at x = ramp.y
+for (const p of CONFIG.panoramas) { p.gain = [1, 1, 1]; p.ramp = [0, 1]; }
+function gainAt(p, x, c) { const t = smooth(0, 1, (x - p.ramp[0]) / (p.ramp[1] - p.ramp[0])); return p.gain[c] + (1 - p.gain[c]) * t; }
+
+// the uncovered sector: from the end of one photo to the start of the other (largest such gap)
+const ranges = CONFIG.panoramas.map(p => ({ p, a: wrap360(p.yaw), len: p.width * p.degPerPx }));
+let gap = null;
+for (const r of ranges) {
+  const end = wrap360(r.a + r.len);
+  let best = null;
+  for (const q of ranges) { if (q === r) continue; const d = wrap360(q.a - end); if (d < 180 && (!best || d < best.d)) best = { d, q }; }
+  const covered = ranges.some(q => q !== r && wrap360(end - q.a) < q.len);
+  if (best && !covered && (!gap || best.d > gap.len)) gap = { left: r.p, right: best.q.p, start: end, len: best.d };
+}
+
+const skyU = {
+  azTex: { value: azTex }, profTex: { value: profTex },
+  zenith: { value: new THREE.Color(0x8a9bb3) },
+  sunDir: { value: dirOf(CONFIG.sun.bearing, CONFIG.sun.elev) },
+  sunCol: { value: new THREE.Color(1.0, 0.72, 0.42) },
+  topEl: { value: topElevDeg },
+  gap: { value: new THREE.Vector4(0, 0, 0, 0) },        // start bearing, length, feather in, feather out (deg); len 0 = no gap
+  prof: { value: new THREE.Vector2(PROF_LO, PROF_HI) }
+};
+
+function readPixels(p) {
+  const img = p.previewTex && p.previewTex.image; if (!img) return null;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+  return { w, h, data: cx.getImageData(0, 0, w, h).data, sx: w / p.width, sy: h / p.height };
+}
+// mean linear colour of a photo over a bearing range and elevation range (sampled by elevation)
+function meanColour(p, px, b0, b1, e0, e1) {
+  const s = [0, 0, 0]; let n = 0;
+  const x0 = Math.max(0, Math.floor(xOf(p, b0) * px.sx)), x1 = Math.min(px.w - 1, Math.ceil(xOf(p, b1) * px.sx));
+  for (let xi = x0; xi <= x1; xi++) {
+    const x = (xi + 0.5) / px.sx, hz = table(p.horizon, x);
+    for (let e = e0; e <= e1; e += 0.25) {
+      const yi = Math.round((hz - p.fv * Math.tan(e * D2R)) * px.sy); if (yi < 0 || yi >= px.h) continue;
+      const o = (yi * px.w + xi) * 4; s[0] += toLin[px.data[o]]; s[1] += toLin[px.data[o + 1]]; s[2] += toLin[px.data[o + 2]]; n++;
+    }
+  }
+  return n ? s.map(v => v / n) : null;
+}
+
+function sampleColours() {
+  const P = CONFIG.panoramas, px = new Map(P.map(p => [p, readPixels(p)]));
+  if (P.some(p => !px.get(p))) return;
+
+  // 1. colour match across overlaps: both photos move halfway towards each other, fading out over 40 deg
+  for (let i = 0; i < P.length; i++) for (let j = 0; j < P.length; j++) {
+    const A = P[i], B = P[j]; if (A === B) continue;
+    const aEnd = bearingOf(A, A.width), bStart = B.yaw, ov = aEnd - bStart;      // A ends inside B's start
+    if (!(ov > 2 && ov < 90)) continue;
+    const mA = meanColour(A, px.get(A), bStart + 1, aEnd - 1, -18, 12), mB = meanColour(B, px.get(B), bStart + 1, aEnd - 1, -18, 12);
+    if (!mA || !mB) continue;
+    const r = [0, 1, 2].map(c => Math.min(1.4, Math.max(0.7, Math.sqrt(mB[c] / mA[c]))));
+    A.gain = r; A.ramp = [xOf(A, bStart), xOf(A, bStart - 40)];
+    B.gain = r.map(v => 1 / v); B.ramp = [xOf(B, aEnd), xOf(B, aEnd + 40)];
+    console.info('[krakus-vr] colour match', A.id, A.gain.map(v => v.toFixed(2)).join('/'), B.id, B.gain.map(v => v.toFixed(2)).join('/'));
+  }
+  for (const p of P) p.meshes.forEach(m => { m.material.uniforms.gain.value.set(...p.gain); m.material.uniforms.ramp.value.set(...p.ramp); });
+
+  // 2. per-azimuth bands for the dome
+  const acc = new Float64Array(AZ * 4 * 3), wt = new Float64Array(AZ * 4);
+  for (const p of P) {
+    const { w, h, data, sx, sy } = px.get(p);
+    for (let xi = 0; xi < w; xi++) {
+      const x = (xi + 0.5) / sx, ax = featherX(p, x); if (ax < 0.02) continue;
+      const bin = Math.floor(wrap360(bearingOf(p, x))) % AZ, hz = table(p.horizon, x), g = [0, 1, 2].map(c => gainAt(p, x, c));
+      const bands = [[0.012 * p.height, 0.06 * p.height],
+        [hz - p.fv * Math.tan(3 * D2R), hz - p.fv * Math.tan(0.8 * D2R)],
+        [hz + p.fv * Math.tan(0.4 * D2R), hz + p.fv * Math.tan(3 * D2R)],
+        [0.94 * p.height, 0.988 * p.height]];
+      for (let r = 0; r < 4; r++) {
+        const y0 = Math.max(0, Math.floor(bands[r][0] * sy)), y1 = Math.min(h - 1, Math.ceil(bands[r][1] * sy));
+        for (let yy = y0; yy <= y1; yy++) {
+          const o = (yy * w + xi) * 4, k = r * AZ + bin;
+          for (let c = 0; c < 3; c++) acc[k * 3 + c] += toLin[data[o + c]] * g[c] * ax;
+          wt[k] += ax;
+        }
+      }
+    }
+  }
+  const zen = [0, 0, 0]; let zn = 0;
+  for (let r = 0; r < 4; r++) {
+    const col = new Float32Array(AZ * 3), has = new Uint8Array(AZ); let any = false;
+    for (let i = 0; i < AZ; i++) { const k = r * AZ + i; if (wt[k] > 0) { has[i] = 1; any = true; for (let c = 0; c < 3; c++) col[i * 3 + c] = acc[k * 3 + c] / wt[k]; } }
+    if (!any) continue;
+    for (let i = 0; i < AZ; i++) if (!has[i]) {             // fill the gap circularly
+      let a = i, b = i, da = 0, db = 0;
+      while (!has[a]) { a = (a + AZ - 1) % AZ; da++; }
+      while (!has[b]) { b = (b + 1) % AZ; db++; }
+      const t = da / (da + db);
+      for (let c = 0; c < 3; c++) col[i * 3 + c] = col[a * 3 + c] * (1 - t) + col[b * 3 + c] * t;
+    }
+    const R = r === 0 ? 16 : 6;                               // soften along azimuth; the sky row a lot, or it streaks
+    for (let i = 0; i < AZ; i++) {
+      const s3 = [0, 0, 0]; let ws = 0;
+      for (let d = -R; d <= R; d++) { const j = (i + d + AZ) % AZ, wgt = 1 - Math.abs(d) / (R + 1); ws += wgt; for (let c = 0; c < 3; c++) s3[c] += col[j * 3 + c] * wgt; }
+      const o = (r * AZ + i) * 4; azData[o] = toSrgb(s3[0] / ws); azData[o + 1] = toSrgb(s3[1] / ws); azData[o + 2] = toSrgb(s3[2] / ws); azData[o + 3] = 255;
+      if (r === 0) { for (let c = 0; c < 3; c++) zen[c] += s3[c] / ws; zn++; }
+    }
+  }
+  azTex.needsUpdate = true;
+  if (zn) { const z = zen.map(v => v / zn); skyU.zenith.value.setRGB(z[0] * 0.7, z[1] * 0.76, z[2] * 0.86); }
+
+  // 3. edge profiles for the gap
+  if (gap) {
+    const sides = [[gap.left, 'right'], [gap.right, 'left']];
+    sides.forEach(([p, side], col) => {
+      const fdeg = side === 'right' ? p.feather.right : p.feather.left, W = p.width * p.degPerPx;
+      const b0 = side === 'right' ? p.yaw + W - fdeg - 4 : p.yaw + fdeg * 0.25, b1 = side === 'right' ? p.yaw + W - fdeg * 0.25 : p.yaw + fdeg + 4;
+      const rows = [];
+      for (let r = 0; r < PROF_N; r++) {
+        const e = PROF_LO + (PROF_HI - PROF_LO) * (r + 0.5) / PROF_N;
+        rows.push(meanColour(p, px.get(p), b0, b1, e - 0.3, e + 0.3));
+      }
+      // clamp beyond the photo: copy the nearest row that exists
+      let first = rows.findIndex(v => v), last = PROF_N - 1 - [...rows].reverse().findIndex(v => v);
+      for (let r = 0; r < PROF_N; r++) if (!rows[r]) rows[r] = rows[r < first ? first : last];
+      // below the skyline: blur vertically and lower the contrast, so it reads as out of focus, not as stripes
+      const step = (PROF_HI - PROF_LO) / PROF_N, sig = 1.1 / step, horizonRow = Math.floor((0.3 - PROF_LO) / step);
+      const land = rows.map((v, r) => {
+        if (r > horizonRow) return v;
+        const acc = [0, 0, 0]; let ws = 0;
+        for (let k = -Math.ceil(3 * sig); k <= Math.ceil(3 * sig); k++) {
+          const j = Math.min(horizonRow, Math.max(0, r + k)), wgt = Math.exp(-0.5 * (k / sig) ** 2);
+          for (let c = 0; c < 3; c++) acc[c] += rows[j][c] * wgt; ws += wgt;
+        }
+        return acc.map(a => a / ws);
+      });
+      const mean = [0, 1, 2].map(c => land.slice(0, horizonRow + 1).reduce((a, v) => a + v[c], 0) / (horizonRow + 1));
+      for (let r = 0; r <= horizonRow; r++) land[r] = land[r].map((v, c) => mean[c] + (v - mean[c]) * 0.7);
+      for (let r = 0; r < PROF_N; r++) {
+        const v = land[r];
+        const o = (r * 2 + col) * 4; profData[o] = toSrgb(v[0]); profData[o + 1] = toSrgb(v[1]); profData[o + 2] = toSrgb(v[2]); profData[o + 3] = 255;
+      }
+    });
+    profTex.needsUpdate = true;
+    skyU.gap.value.set(gap.start, gap.len, gap.left.feather.right, gap.right.feather.left);
+    console.info('[krakus-vr] gap', gap.start.toFixed(1), '+', gap.len.toFixed(1), 'deg');
+  }
+  needsRender = true;
+}
+
+/* ------------------------------------------- sky dome ---------------------------------------- */
+const skyMat = new THREE.ShaderMaterial({
+  uniforms: skyU, side: THREE.BackSide, depthTest: false, depthWrite: false,
+  vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D azTex; uniform sampler2D profTex; uniform vec3 zenith; uniform vec3 sunDir; uniform vec3 sunCol;
+    uniform float topEl; uniform vec4 gap; uniform vec2 prof;
+    varying vec3 vDir;
+    float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h2(i), h2(i + vec2(1, 0)), u.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), u.x), u.y); }
+    void main(){
+      vec3 d = normalize(vDir);
+      float el = degrees(asin(clamp(d.y, -1.0, 1.0)));
+      float azd = mod(degrees(atan(d.x, -d.z)) + 360.0, 360.0);
+      float u = azd / 360.0;
+      vec3 cTop = texture2D(azTex, vec2(u, 0.125)).rgb, cHz = texture2D(azTex, vec2(u, 0.375)).rgb;
+      vec3 cLand = texture2D(azTex, vec2(u, 0.625)).rgb, cGnd = texture2D(azTex, vec2(u, 0.875)).rgb;
+      vec3 c;
+      if (el > 0.4) c = mix(cHz, cTop, smoothstep(0.4, topEl, el));
+      else c = mix(mix(cHz, cLand, smoothstep(0.4, -0.6, el)), cGnd, smoothstep(-1.0, -18.0, el));
+      // north sector without photos: blend the two edge profiles, slightly broken up
+      float da = mod(azd - (gap.x - gap.z) + 360.0, 360.0), span = gap.y + gap.z + gap.w;
+      if (gap.y > 0.0 && da < span) {
+        float t = smoothstep(gap.z * 0.5, gap.z + gap.y + gap.w * 0.5, da);
+        float v = clamp((el - prof.x) / (prof.y - prof.x), 0.0, 1.0);
+        vec3 pc = mix(texture2D(profTex, vec2(0.25, v)).rgb, texture2D(profTex, vec2(0.75, v)).rgb, t);
+        float g = n2(vec2(azd * 0.55, el * 0.9)) * 0.5 + n2(vec2(azd * 1.9, el * 3.2)) * 0.32 + n2(vec2(azd * 6.5, el * 9.0)) * 0.18;
+        pc *= el < 0.3 ? 0.8 + 0.4 * g : 0.97 + 0.06 * g;            // blotches like trees and roofs out of focus
+        pc = mix(pc, cHz * 0.9, 0.45 * smoothstep(-6.0, 0.3, el) * step(el, 0.3));   // distance haze
+        float inner = smoothstep(0.0, gap.z * 0.6, da) * (1.0 - smoothstep(span - gap.w * 0.6, span, da));
+        c = mix(c, pc, inner);
+      }
+      c = mix(c, zenith, pow(smoothstep(topEl - 1.0, 62.0, el), 0.8));
+      c *= 1.0 + 0.035 * (n2(vec2(azd * 0.08, el * 0.25)) - 0.5) * step(topEl, el);
+      float ang = acos(clamp(dot(d, sunDir), -1.0, 1.0));
+      c += sunCol * (0.16 * exp(-ang * 9.0) + 0.07 * exp(-ang * 2.6)) * smoothstep(-3.0, 1.0, el);
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }`
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 96, 48), skyMat);
+sky.renderOrder = -10; sky.frustumCulled = false;
+world.add(sky);
+
+/* ------------------------------------------ summit ground ------------------------------------ */
+function makeEarthTexture() {
+  // trodden reddish-brown soil with fine grit and a few small stones, used as a multiplier around 1.0
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, S, S);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const blob = (x, y, rx, ry, rot, fill) => { g.fillStyle = fill; for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) { g.beginPath(); g.ellipse(x + dx, y + dy, rx, ry, rot, 0, 6.3); g.fill(); } };
+  for (let i = 0; i < 1400; i++) { const v = 100 + rnd() * 56, r = 10 + rnd() * 60; blob(rnd() * S, rnd() * S, r, r * (0.5 + rnd() * 0.5), rnd() * 3, `rgba(${v + 5},${v},${v - 3},0.10)`); }
+  for (let i = 0; i < 14000; i++) { const v = 50 + rnd() * 160, r = 0.5 + rnd() * 1.4; blob(rnd() * S, rnd() * S, r, r * (0.6 + rnd() * 0.4), rnd() * 3, `rgba(${v},${v - 3},${v - 6},${0.25 + rnd() * 0.35})`); }
+  for (let i = 0; i < 420; i++) {                    // small stones with a soft shadow
+    const x = rnd() * S, y = rnd() * S, r = 1.2 + Math.pow(rnd(), 2.5) * 5, v = 140 + rnd() * 50, rot = rnd() * 3, k = 0.55 + rnd() * 0.4;
+    blob(x + 0.8, y + 1.3, r * 1.1, r * k * 1.1, rot, 'rgba(35,30,28,0.28)'); blob(x, y, r, r * k, rot, `rgba(${v},${v - 5},${v - 10},0.85)`);
+  }
+  const id = g.getImageData(0, 0, S, S), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 22; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, maxAniso);
+  return t;
+}
+const groundGeo = new THREE.CircleGeometry(10, 128, 0, Math.PI * 2);
+groundGeo.rotateX(-Math.PI / 2);
+{ const pa = groundGeo.attributes.position; for (let i = 0; i < pa.count; i++) { const r = Math.hypot(pa.getX(i), pa.getZ(i)); pa.setY(i, r > 4.6 ? -0.035 * (r - 4.6) * (r - 4.6) : 0); } }
+const groundMat = new THREE.ShaderMaterial({
+  transparent: true, depthTest: false, depthWrite: false,
+  uniforms: { azTex: { value: azTex }, detail: { value: makeEarthTexture() }, summit: { value: new THREE.Color().setRGB(116 / 255, 98 / 255, 96 / 255, THREE.SRGBColorSpace) }, pathB: { value: 20 * D2R } },
+  vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D azTex; uniform sampler2D detail; uniform vec3 summit; uniform float pathB;
+    varying vec3 vP;
+    void main(){
+      float r = length(vP.xz);
+      float u = mod(degrees(atan(vP.x, -vP.z)) + 360.0, 360.0) / 360.0;
+      vec3 cG = texture2D(azTex, vec2(u, 0.875)).rgb;
+      vec3 base = mix(summit, cG, smoothstep(3.0, 4.4, r));
+      vec2 pd = vec2(sin(pathB), -cos(pathB));
+      float along = dot(vP.xz, pd), across = abs(pd.x * vP.z - pd.y * vP.x);
+      float path = (1.0 - smoothstep(0.32, 0.62, across)) * smoothstep(-0.4, 0.9, along);   // trodden way down
+      vec3 det = mix(texture2D(detail, vP.xz * 0.21).rgb, texture2D(detail, vP.xz * 0.083 + 0.37).rgb, 0.35) * 2.0;
+      det = mix(det, vec3(1.0) + (det - 1.0) * 0.4, path);
+      vec3 c = base * det * (1.0 + 0.14 * path) * (1.0 - 0.10 * smoothstep(3.5, 9.0, r));
+      gl_FragColor = vec4(c, 1.0 - smoothstep(6.5, 10.0, r));
+      #include <colorspace_fragment>
+    }`
+});
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.renderOrder = -5;
+world.add(ground);
+
+/* ---------------------------------------- photo surfaces ------------------------------------- */
+// Above the horizon the photo sits on a cylinder of CONFIG.radius; below it the rays are projected
+// onto a ground that starts at the summit under the feet and drops away smoothly, so the near
+// summit has real depth in VR. Seen from the eye point the image is exact either way.
+function surfacePoint(bearingDeg, t, out) {
+  const R = CONFIG.radius, e = CONFIG.eye; let r = R;
+  if (t < 0) { const s = -t, g = 1 + CONFIG.groundDrop * (1 - smooth(0.08, 0.36, s)); r = Math.min(R, e * g / s); }
+  const b = bearingDeg * D2R;
+  return out.set(r * Math.sin(b), e + r * t, -r * Math.cos(b));
+}
+const photoVS = `
+  attribute vec2 src; varying vec2 vUv; varying vec2 vSrc;
+  void main(){ vUv = uv; vSrc = src; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const photoFS = `
+  uniform sampler2D map; uniform vec2 uvT; uniform vec4 fe; uniform vec2 size; uniform float opacity;
+  uniform vec3 gain; uniform vec2 ramp;
+  varying vec2 vUv; varying vec2 vSrc;
+  void main(){
+    vec4 c = texture2D(map, vec2(uvT.x + vUv.x * uvT.y, vUv.y));
+    c.rgb *= mix(gain, vec3(1.0), smoothstep(0.0, 1.0, (vSrc.x - ramp.x) / (ramp.y - ramp.x)));
+    float a = smoothstep(0.0, fe.x, vSrc.x) * (1.0 - smoothstep(size.x - fe.y, size.x, vSrc.x))
+            * smoothstep(0.0, fe.z, vSrc.y) * (1.0 - smoothstep(size.y - fe.w, size.y, vSrc.y));
+    gl_FragColor = vec4(c.rgb, a * opacity);
+    #include <colorspace_fragment>
+  }`;
+function buildTile(p, x0, x1) {
+  const cols = Math.max(8, Math.ceil((x1 - x0) * p.degPerPx / 0.6)), rows = 110;
+  const n = (cols + 1) * (rows + 1);
+  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), src = new Float32Array(n * 2), v = new THREE.Vector3();
+  let k = 0;
+  for (let j = 0; j <= rows; j++) {
+    const y = p.height * j / rows;
+    for (let i = 0; i <= cols; i++, k++) {
+      const x = x0 + (x1 - x0) * i / cols;
+      surfacePoint(p.yaw + x * p.degPerPx, (table(p.horizon, x) - y) / p.fv, v);
+      pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+      uv[k * 2] = (x - x0) / (x1 - x0); uv[k * 2 + 1] = 1 - y / p.height;
+      src[k * 2] = x; src[k * 2 + 1] = y;
+    }
+  }
+  const idx = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1; idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('src', new THREE.BufferAttribute(src, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  return geo;
+}
+const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); blank.needsUpdate = true;
+CONFIG.panoramas.forEach((p, pi) => {
+  p.meshes = p.tiles.map((_, ti) => {
+    const x0 = p.width * ti / p.tiles.length, x1 = p.width * (ti + 1) / p.tiles.length;
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { map: { value: blank }, uvT: { value: new THREE.Vector2(0, 1) }, fe: { value: new THREE.Vector4(p.fe.l, p.fe.r, p.fe.t, p.fe.b) },
+                  size: { value: new THREE.Vector2(p.width, p.height) }, opacity: { value: 0 },
+                  gain: { value: new THREE.Vector3(1, 1, 1) }, ramp: { value: new THREE.Vector2(0, 1) } },
+      vertexShader: photoVS, fragmentShader: photoFS
+    });
+    const m = new THREE.Mesh(buildTile(p, x0, x1), mat);
+    m.renderOrder = pi * 2; m.userData = { x0, x1 };
+    world.add(m);
+    return m;
+  });
+});
+
+/* -------------------------------------------- sun glow --------------------------------------- */
+{
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.0, 0.62, 0.3), blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false, opacity: 0.3 }));
+  const D = 150; glow.position.copy(dirOf(CONFIG.sun.bearing, CONFIG.sun.elev)).multiplyScalar(D).add(new THREE.Vector3(0, CONFIG.eye, 0));
+  const w = 2 * D * Math.tan(17 * D2R); glow.scale.set(w * 1.5, w, 1);
+  glow.renderOrder = 8; world.add(glow);
+}
+
+/* --------------------------------------------- labels ---------------------------------------- */
+const FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+const LABEL_D = 60, PPD = 46;                         // label distance (m), canvas px per degree
+const labels = [];
+function makeLabel(L) {
+  const fs = 50, padX = 30, pillH = 84, dotR = 9, m = 8;
+  const meas = document.createElement('canvas').getContext('2d'); meas.font = `600 ${fs}px ${FONT}`;
+  const tw = Math.ceil(meas.measureText(L.text).width);
+  const W = tw + padX * 2 + m * 2, liftPx = Math.round(L.lift * PPD), H = m + pillH + liftPx + dotR + m;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const x = m, y = m, w = W - 2 * m, r = pillH / 2;
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + pillH, r); g.arcTo(x + w, y + pillH, x, y + pillH, r); g.arcTo(x, y + pillH, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+  g.fillStyle = L.warm ? 'rgba(58,32,8,0.66)' : 'rgba(10,14,22,0.62)'; g.fill();
+  g.lineWidth = 2.5; g.strokeStyle = L.warm ? 'rgba(255,200,130,0.75)' : 'rgba(255,255,255,0.38)'; g.stroke();
+  g.font = `600 ${fs}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = L.warm ? '#FFE2B8' : '#FFFFFF'; g.fillText(L.text, W / 2, y + pillH / 2 + 2);
+  const cx = W / 2, dotY = H - m - dotR;
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 6; g.beginPath(); g.moveTo(cx, y + pillH); g.lineTo(cx, dotY); g.stroke();
+  g.strokeStyle = L.warm ? 'rgba(255,214,160,0.95)' : 'rgba(255,255,255,0.9)'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, y + pillH); g.lineTo(cx, dotY); g.stroke();
+  g.beginPath(); g.arc(cx, dotY, dotR, 0, 6.3); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
+  g.beginPath(); g.arc(cx, dotY, dotR - 3, 0, 6.3); g.fillStyle = L.warm ? '#FFD49A' : '#FFFFFF'; g.fill();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(4, maxAniso);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  s.center.set(0.5, (m + dotR) / H);
+  s.position.copy(dirOf(L.bearing, L.elev)).multiplyScalar(LABEL_D).add(new THREE.Vector3(0, CONFIG.eye, 0));
+  const unit = LABEL_D * Math.tan(D2R) / PPD;            // world metres per canvas px
+  s.userData.base = new THREE.Vector2(W * unit, H * unit);
+  s.userData.fontDeg = fs / PPD;
+  s.scale.set(W * unit, H * unit, 1);
+  s.renderOrder = 20; world.add(s); labels.push(s);
+}
+CONFIG.labels.forEach(makeLabel);
+
+/* --------------------------------------------- title ----------------------------------------- */
+{
+  const W = 1500, H = 230, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.beginPath(); g.roundRect ? g.roundRect(6, 6, W - 12, H - 12, 40) : g.rect(6, 6, W - 12, H - 12);
+  g.fillStyle = 'rgba(10,14,22,0.66)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.28)'; g.stroke();
+  g.fillStyle = '#FFD49A'; g.fillRect(70, H / 2 - 34, 8, 68);
+  g.font = `600 78px ${FONT}`; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  let fs = 78; while (g.measureText(CONFIG.title).width > W - 200 && fs > 40) { fs -= 2; g.font = `600 ${fs}px ${FONT}`; }
+  g.fillText(CONFIG.title, 112, H / 2 + 3);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(8, maxAniso);
+  const pw = 1.25, ph = pw * H / W;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  const dist = 2.3, d = dirOf(CONFIG.startBearing, 0);
+  plate.position.set(d.x * dist, 0.98, d.z * dist);
+  plate.lookAt(0, CONFIG.eye, 0);
+  plate.renderOrder = 25; world.add(plate);
+}
+
+/* --------------------------------------------- loading --------------------------------------- */
+let needsRender = true;
+const loader = new THREE.TextureLoader();
+function loadTex(url) {
+  return new Promise((res, rej) => loader.load(url, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, maxAniso);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    res(t);
+  }, undefined, () => rej(new Error(url))));
+}
+function fadeIn(mat) { const t0 = performance.now(); fades.push({ mat, t0 }); }
+const fades = [];
+function toast(text, ms = 3200) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, ms); }
+
+Promise.all(CONFIG.panoramas.map(p => loadTex(p.preview).then(t => {
+  p.previewTex = t;
+  p.meshes.forEach(m => { const { x0, x1 } = m.userData; m.material.uniforms.map.value = t; m.material.uniforms.uvT.value.set(x0 / p.width, (x1 - x0) / p.width); fadeIn(m.material); });
+}))).then(() => {
+  sampleColours();
+  $('load').classList.add('gone');
+  showHint();
+  $('sharp').hidden = false;
+  let left = 0;
+  const jobs = [];
+  CONFIG.panoramas.forEach(p => p.meshes.forEach((m, ti) => { left++; jobs.push(() => loadTex(p.tiles[ti]).then(t => {
+    m.material.uniforms.map.value = t; m.material.uniforms.uvT.value.set(0, 1); m.userData.hi = true; needsRender = true;
+    if (--left === 0) { $('sharp').hidden = true; CONFIG.panoramas.forEach(q => { if (q.previewTex) { q.previewTex.dispose(); } }); }
+  })); }));
+  return Promise.all(jobs.map(j => j()));
+}).catch((e) => {
+  console.error(e);
+  $('loadText').textContent = 'Не загрузилась панорама. Обнови страницу.';
+  $('load').classList.remove('gone'); $('sharp').hidden = true;
+});
+
+/* ------------------------------------------- VR button --------------------------------------- */
+const vrEl = VRButton.createButton(renderer);
+if (vrEl.tagName === 'BUTTON') {
+  const RU = { 'ENTER VR': 'Войти в VR', 'EXIT VR': 'Выйти из VR' };
+  const fix = () => {
+    const t = vrEl.textContent;
+    if (RU[t]) { vrEl.textContent = RU[t]; vrEl.classList.remove('off'); }
+    else if (/NOT/.test(t)) vrEl.classList.add('off');
+  };
+  vrEl.classList.add('off');
+  new MutationObserver(fix).observe(vrEl, { childList: true, characterData: true, subtree: true });
+  $('hud').appendChild(vrEl);
+  fix();
+}
+renderer.xr.addEventListener('sessionstart', () => { labels.forEach(s => s.scale.set(s.userData.base.x, s.userData.base.y, 1)); });
+renderer.xr.addEventListener('sessionend', () => { camera.position.set(0, CONFIG.eye, 0); resize(); needsRender = true; });
+
+/* -------------------------------------- look around (no headset) ----------------------------- */
+let yaw = 0, pitch = -3 * D2R, vYaw = 0, vPitch = 0, zoom = 1, baseV = 70;
+const pointers = new Map(); let pinch0 = null, lastMove = 0, interacted = false;
+const el = renderer.domElement;
+function vfovNow() { return camera.fov * D2R; }
+el.addEventListener('pointerdown', (e) => {
+  el.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  el.classList.add('drag'); vYaw = vPitch = 0; lastMove = performance.now();
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; }
+  if (!interacted) { interacted = true; hideHint(); }
+});
+el.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  if (pointers.size === 2 && pinch0) {
+    p.x = e.clientX; p.y = e.clientY; const [a, b] = [...pointers.values()];
+    zoom = Math.min(1.25, Math.max(0.3, pinch0.z * pinch0.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)))); resize(); return;
+  }
+  const k = vfovNow() / el.clientHeight, dx = (e.clientX - p.x) * k, dy = (e.clientY - p.y) * k;
+  p.x = e.clientX; p.y = e.clientY;
+  const now = performance.now(), dt = Math.max(8, now - lastMove); lastMove = now;
+  if (gyro.on) { gyro.offset += dx; } else { yaw += dx; pitch = Math.max(-85 * D2R, Math.min(85 * D2R, pitch + dy)); }
+  vYaw = dx / dt; vPitch = gyro.on ? 0 : dy / dt; needsRender = true;
+});
+const up = (e) => {
+  pointers.delete(e.pointerId); if (pointers.size < 2) pinch0 = null;
+  if (!pointers.size) { el.classList.remove('drag'); if (performance.now() - lastMove > 80) vYaw = vPitch = 0; }
+};
+el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+el.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.min(1.25, Math.max(0.3, zoom * Math.exp(e.deltaY * 0.0012))); resize(); }, { passive: false });
+window.addEventListener('keydown', (e) => {
+  const step = 15 * D2R;
+  if (e.key === 'ArrowLeft') yaw += step; else if (e.key === 'ArrowRight') yaw -= step;
+  else if (e.key === 'ArrowUp') pitch = Math.min(85 * D2R, pitch + 5 * D2R); else if (e.key === 'ArrowDown') pitch = Math.max(-85 * D2R, pitch - 5 * D2R);
+  else return;
+  needsRender = true;
+});
+
+/* ---------------------------------------------- gyro ----------------------------------------- */
+const gyro = { on: false, a: null, b: 0, g: 0, offset: 0, got: false, tgMode: false, base: null };
+const zee = new THREE.Vector3(0, 0, 1), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+const qTmp = new THREE.Quaternion(), qOff = new THREE.Quaternion(), eul = new THREE.Euler(), fwd = new THREE.Vector3();
+function onOrient(e) { if (e.alpha == null) return; gyro.a = e.alpha; gyro.b = e.beta; gyro.g = e.gamma; gyro.got = true; needsRender = true; }
+function onTgOrient() { const o = tg.DeviceOrientation; if (o.alpha == null) return; gyro.a = o.alpha * R2D; gyro.b = o.beta * R2D; gyro.g = o.gamma * R2D; gyro.got = true; needsRender = true; }
+function deviceQuat(out) {
+  const orient = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * D2R;
+  eul.set(gyro.b * D2R, gyro.a * D2R, -gyro.g * D2R, 'YXZ');
+  out.setFromEuler(eul); out.multiply(q1); out.multiply(qTmp.setFromAxisAngle(zee, -orient));
+  return out;
+}
+const canGyro = matchMedia('(pointer: coarse)').matches && (('DeviceOrientationEvent' in window) || (tg && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && tg.DeviceOrientation));
+if (canGyro) $('gyro').hidden = false;
+async function gyroOn() {
+  gyro.got = false; gyro.base = null;
+  if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && tg.DeviceOrientation) {
+    gyro.tgMode = true; tg.onEvent('deviceOrientationChanged', onTgOrient); tg.DeviceOrientation.start({ refresh_rate: 30 });
+  } else {
+    gyro.tgMode = false;
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try { if (await DeviceOrientationEvent.requestPermission() !== 'granted') { toast('Без доступа к датчикам гироскоп не включить'); return; } }
+      catch (e) { toast('Гироскоп недоступен'); return; }
+    }
+    window.addEventListener('deviceorientation', onOrient);
+  }
+  gyro.on = true; $('gyro').setAttribute('aria-pressed', 'true');
+  setTimeout(() => { if (gyro.on && !gyro.got) { gyroOff(); toast('Гироскоп недоступен, крути пальцем'); } }, 2000);
+}
+function gyroOff() {
+  if (gyro.tgMode) { try { tg.offEvent('deviceOrientationChanged', onTgOrient); tg.DeviceOrientation.stop(); } catch (e) {} }
+  else window.removeEventListener('deviceorientation', onOrient);
+  if (gyro.on && gyro.got) {                      // keep looking where the phone looked
+    fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    yaw = Math.atan2(-fwd.x, -fwd.z); pitch = Math.asin(Math.max(-1, Math.min(1, fwd.y)));
+  }
+  gyro.on = false; $('gyro').setAttribute('aria-pressed', 'false'); needsRender = true;
+}
+$('gyro').addEventListener('click', () => { hideHint(); gyro.on ? gyroOff() : gyroOn(); });
+
+/* ------------------------------------------- hint, compass ----------------------------------- */
+function showHint() { if (interacted) return; $('hint').classList.remove('gone'); setTimeout(hideHint, 6000); }
+function hideHint() { $('hint').classList.add('gone'); }
+const DIRS = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'];
+let lastCompass = '';
+function updateCompass() {
+  fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  const b = wrap360(worldYaw - Math.atan2(-fwd.x, -fwd.z) * R2D);
+  const s = `${DIRS[Math.round(b / 45) % 8]} ${Math.round(b) % 360}°`;
+  if (s !== lastCompass) { $('compass').textContent = s; lastCompass = s; }
+}
+
+/* -------------------------------------------- resize ----------------------------------------- */
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (renderer.xr.isPresenting) return;
+  renderer.setSize(w, h);
+  const a = w / h;
+  baseV = a < 1 ? 74 : Math.min(80, 2 * Math.atan(Math.tan(47 * D2R) / a) * R2D);
+  camera.fov = 2 * Math.atan(Math.tan(baseV / 2 * D2R) * zoom) * R2D;
+  camera.aspect = a; camera.updateProjectionMatrix();
+  // labels: at least about 15 css px of font on small screens, true angular size in VR
+  const pxPerDeg = h / camera.fov;
+  labels.forEach(s => { const k = Math.max(1, 16 / (s.userData.fontDeg * pxPerDeg)); s.scale.set(s.userData.base.x * k, s.userData.base.y * k, 1); });
+  needsRender = true;
+}
+window.addEventListener('resize', resize);
+if (tg) try { tg.onEvent('viewportChanged', resize); } catch (e) {}
+resize();
+
+/* ------------------------------------------- render loop ------------------------------------- */
+let snapReady = true;
+function snapTurn() {
+  const s = renderer.xr.getSession(); if (!s) return;
+  let x = 0;
+  for (const src of s.inputSources) {
+    const gp = src.gamepad; if (!gp || !gp.axes || !gp.axes.length) continue;
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+    if (Math.abs(ax) > Math.abs(x)) x = ax;
+  }
+  if (snapReady && Math.abs(x) > 0.75) { worldYaw += Math.sign(x) * 30; world.rotation.y = worldYaw * D2R; snapReady = false; }
+  else if (Math.abs(x) < 0.3) snapReady = true;
+}
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min(64, now - last); last = now;
+  let anim = false;
+  for (let i = fades.length - 1; i >= 0; i--) {
+    const f = fades[i], t = Math.min(1, (now - f.t0) / 500); f.mat.uniforms.opacity.value = t; anim = true; if (t >= 1) fades.splice(i, 1);
+  }
+  if (renderer.xr.isPresenting) { snapTurn(); renderer.render(scene, camera); return; }
+  if (!pointers.size && (Math.abs(vYaw) > 1e-5 || Math.abs(vPitch) > 1e-5)) {
+    if (gyro.on) gyro.offset += vYaw * dt; else { yaw += vYaw * dt; pitch = Math.max(-85 * D2R, Math.min(85 * D2R, pitch + vPitch * dt)); }
+    const damp = Math.pow(0.9935, dt); vYaw *= damp; vPitch *= damp; anim = true;
+  }
+  if (gyro.on && gyro.got) {
+    deviceQuat(qTmp.identity());
+    if (gyro.base === null) {                       // keep the current view when the gyro switches on
+      fwd.set(0, 0, -1).applyQuaternion(qTmp); gyro.base = yaw - Math.atan2(-fwd.x, -fwd.z); gyro.offset = 0;
+    }
+    qOff.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, gyro.base + gyro.offset);
+    camera.quaternion.copy(qOff).multiply(qTmp);
+  } else {
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  }
+  updateCompass();
+  if (needsRender || anim || gyro.on) { renderer.render(scene, camera); needsRender = false; }
+});
+window.__krakus = { CONFIG, camera, setView(b, e = 0, z = 1) { yaw = (worldYaw - b) * D2R; pitch = e * D2R; zoom = z; resize(); needsRender = true; }, ready: () => CONFIG.panoramas.every(p => p.meshes.every(m => m.userData.hi)) };
+</script>
+</body>
+</html>
