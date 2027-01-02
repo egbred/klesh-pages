@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Твой род</title>
+<style>
+:root{--ink:#221e1a;--dim:#6b6258;--line:#ddd4c6;--bg:#fbf8f3;--card:#fff;--ac:#8a4b2a;--ok:#2f6b46;--no:#9a3a2a}
+*{box-sizing:border-box;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial;padding:0 0 60px}
+.wrap{max-width:680px;margin:0 auto;padding:0 16px}
+header{padding:28px 0 8px}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+.sub{color:var(--dim);font-size:15px}
+h2{font-size:21px;margin:34px 0 10px;letter-spacing:-.01em}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:10px 0}
+a{color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+.lead{font-size:17px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--dim);margin-right:6px;white-space:nowrap}
+.t-doc{color:var(--ok);border-color:#bcd9c7}.t-say{color:var(--ac);border-color:#e3cdbd}.t-lead{color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:10px 0}
+th,td{text-align:left;padding:8px 8px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--dim);font-weight:600}
+.item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.item .who{font-size:16px;font-weight:600}
+.item .who small{display:block;font-weight:400;font-size:13.5px;color:var(--dim);margin-top:1px}
+.item p{margin:7px 0 0;font-size:15px}
+.item .v{margin-top:8px;font-size:13.5px;color:var(--dim)}
+img{max-width:100%;border-radius:12px;display:block}
+ul,ol{padding-left:20px;margin:10px 0}
+li{margin:5px 0}
+.q{background:#fff;border-left:3px solid var(--ac);padding:10px 14px;margin:12px 0;border-radius:0 10px 10px 0}
+.copy{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#f3ede3;border:1px solid var(--line);border-radius:10px;padding:12px;white-space:pre-wrap;margin:10px 0}
+button.cp{font:14px/1 inherit;border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;color:var(--ink);cursor:pointer}
+.tree{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.gen{display:flex;gap:8px}
+.per{flex:1;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:14px}
+.per b{display:block;font-size:15px}
+.per.un{background:#f6f1e8;border-style:dashed;color:var(--dim)}
+.per small{color:var(--dim)}
+footer{color:var(--dim);font-size:13.5px;margin-top:38px;border-top:1px solid var(--line);padding-top:14px}
+.lock{padding:60px 20px;text-align:center;color:var(--dim)}
+details{margin:10px 0}summary{cursor:pointer;color:var(--ac)}
+</style></head>
+<body><div class="wrap"><div id="app"><div class="lock" id="lock">Открываю…</div></div></div>
+<script type="module">
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+const KEY=(/[#&]k=([\w-]{20,24})/.exec(location.hash)||[])[1]||(()=>{try{return localStorage.rod_k}catch(e){}})()
+try{
+  if(!KEY) throw 0
+  const o=await (await fetch('data.json?'+Date.now())).json()
+  const k=await crypto.subtle.importKey('raw',b64(KEY),'AES-GCM',false,['decrypt'])
+  const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(o.iv)},k,b64(o.ct)))
+  document.getElementById('app').innerHTML=html
+  try{localStorage.rod_k=KEY}catch(e){}
+  for(const b of document.querySelectorAll('button.cp')) b.onclick=async()=>{
+    const t=document.getElementById(b.dataset.for).textContent
+    try{await navigator.clipboard.writeText(t);b.textContent='Скопировано'}catch(e){b.textContent='Выдели и скопируй'}
+    setTimeout(()=>b.textContent='Скопировать',2000)
+  }
+}catch(e){document.getElementById('lock').textContent='Страница закрыта. Открой её по ссылке, которую прислала Вешня.';throw e}
+</script></body></html>

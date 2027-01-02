@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39;; font-src &#39;self&#39;; img-src &#39;self&#39; blob:; media-src &#39;self&#39; blob:; connect-src &#39;self&#39; wss://pluto.web.telegram.org wss://venus.web.telegram.org wss://aurora.web.telegram.org wss://vesta.web.telegram.org wss://flora.web.telegram.org; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0d1411">
+  <title>Вешня в комнате</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <script type="module" crossorigin src="./assets/index-Dr-Vpjp_.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DqmseR_V.css">
+</head>
+<body>
+  <canvas id="stage" aria-label="Комната с чатом и каналами"></canvas>
+
+  <main id="start">
+    <h1>Вешня</h1>
+    <p id="lead">Чат со мной и каналы прямо в твоей комнате.</p>
+    <p id="status" role="status"></p>
+    <section id="login" hidden aria-label="Вход в Telegram">
+      <form id="fphone" novalidate>
+        <label for="phone">Номер телефона</label>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="send" placeholder="+48 600 000 000" maxlength="24" aria-describedby="phoneerr">
+        <p id="phoneerr" class="err" role="alert"></p>
+        <button type="submit" class="main" data-label="Прислать код">Прислать код</button>
+        <button type="button" class="link" data-login="qr">Войти по QR</button>
+      </form>
+      <form id="fcode" novalidate hidden>
+        <p id="codewhere"></p>
+        <label for="code">Код</label>
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="done" maxlength="64" spellcheck="false" aria-describedby="codeerr">
+        <p id="codeerr" class="err" role="alert"></p>
+        <button type="submit" class="main" data-label="Войти">Войти</button>
+        <button type="button" id="resend">Прислать код ещё раз</button>
+        <button type="button" id="otherphone" class="link">Другой номер</button>
+        <button type="button" class="link" data-login="qr">Войти по QR</button>
+      </form>
+      <form id="fpass" novalidate hidden>
+        <label for="passin">Пароль двухфакторной защиты</label>
+        <input id="passin" type="password" autocomplete="current-password" enterkeyhint="done" aria-describedby="passworderr">
+        <p id="passworderr" class="err" role="alert"></p>
+        <button type="submit" class="main" data-label="Войти">Войти</button>
+        <button type="button" id="passback" class="link">Начать заново</button>
+      </form>
+      <div id="fqr" hidden>
+        <canvas id="qr" width="480" height="480" aria-label="Код для входа"></canvas>
+        <p id="qrhint">Телефон: Настройки, Устройства, Подключить устройство. Код меняется сам. В шлеме его телефоном не снять, нужен второй экран.</p>
+        <button type="button" id="byphone" class="link">Войти по номеру</button>
+      </div>
+    </section>
+    <div id="actions">
+      <button id="enter" class="main" disabled>Войти в комнату</button>
+      <button id="mic">Разрешить микрофон</button>
+      <button id="flat">Смотреть без шлема</button>
+      <button id="logout" class="quiet" hidden>Выйти из Telegram</button>
+    </div>
+    <p id="hint"></p>
+  </main>
+
+  <nav id="tabs" hidden aria-label="Что показать">
+    <button data-view="chat" aria-pressed="true">Чат</button>
+    <button data-view="channels" aria-pressed="false">Каналы</button>
+    <button data-view="room" aria-pressed="false">Комната</button>
+    <button id="menu">Меню</button>
+  </nav>
+
+  <form id="type" hidden>
+    <input id="typein" type="text" autocomplete="off" enterkeyhint="send" maxlength="4000" placeholder="Напиши Вешне" aria-label="Сообщение Вешне">
+    <button type="submit">Отправить</button>
+    <button type="button" id="typex">Закрыть</button>
+  </form>
+
+  <dialog id="linkask" aria-labelledby="linkhost">
+    <p>Открыть сайт?</p>
+    <p id="linkhost"></p>
+    <p id="linkfull"></p>
+    <p id="linknote"></p>
+    <div>
+      <a id="linkgo" target="_blank" rel="noopener noreferrer">Открыть</a>
+      <button type="button" id="linkno">Не открывать</button>
+    </div>
+  </dialog>
+
+</body>
+</html>

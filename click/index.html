@@ -1,0 +1,5 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Страница</title><style>body{background:#f3e8d3;color:#1d2a33;font:17px Georgia,serif;margin:40px 20px}</style></head><body><p id="m">Открываю…</p><script>
+(async()=>{const q=new URLSearchParams(location.hash.slice(1)),b=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0));
+try{const p=q.get('p')==='film'?'film':'play',o=await(await fetch(p+'.json?'+Date.now())).json(),k=await crypto.subtle.importKey('raw',b(q.get('k')),'AES-GCM',false,['decrypt']);
+const h=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(o.iv)},k,b(o.d)));document.open();document.write(h);document.close()}catch(e){document.getElementById('m').textContent='Нужна полная ссылка с ключом.'}})()
+</script></body></html>

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Четыре маскота</title>
+<meta name="description" content="Почка, Клешня, Волчок и Пара: обойди вокруг в Meta Quest или покрути на телефоне">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfc6ba;overscroll-behavior:none}
+body{color:#33231a;font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+canvas{display:block;touch-action:none;cursor:grab;outline:none}
+[hidden]{display:none!important}
+#hud{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:12px;pointer-events:none;
+  padding:12px 16px calc(18px + max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px)))}
+#hint{margin:0;font-size:15px;color:#4a372b;text-align:center}
+#VRButton{position:static!important;width:auto!important;opacity:1!important;pointer-events:auto;min-height:56px!important;padding:0 32px!important;
+  border:0!important;border-radius:999px!important;background:#33231a!important;color:#fff!important;cursor:pointer;
+  font:700 20px/1 -apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif!important}
+#VRButton.off{display:none!important}
+#load{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:#cfc6ba;font-size:17px;transition:opacity .5s;z-index:5}
+#load.gone{opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="load"><p id="loadText">Расставляю фигурки</p></div>
+<div id="hud"><p id="hint">Крути пальцем, нажми на фигурку</p></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
+
+// Real metres. The visitor stands at the origin; figures stand on an arc in front, with room to walk between and behind.
+const ARC = 1.7, STEP = 36, COLUMN = 0.62, SCALE = 0.5;
+const CAST = [
+  { id: 'pochka',   name: 'Почка',   period: 9 },
+  { id: 'kleshnya', name: 'Клешня',  period: 10 },
+  { id: 'volchok',  name: 'Волчок',  period: 7 },
+  { id: 'para',     name: 'Пара',    period: 14 }
+];
+
+const tg = window.Telegram && Telegram.WebApp && Telegram.WebApp.platform !== 'unknown' ? Telegram.WebApp : null;
+if (tg) {
+  try { tg.ready(); tg.expand(); } catch (e) {}
+  try { if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes(); } catch (e) {}
+  try { tg.setHeaderColor('#cfc6ba'); tg.setBackgroundColor('#cfc6ba'); } catch (e) {}
+  try { tg.BackButton.show(); tg.BackButton.onClick(() => { location.href = '../'; }); } catch (e) {}
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+
+const BG = new THREE.Color('#cfc6ba');
+const scene = new THREE.Scene();
+scene.background = BG;
+scene.fog = new THREE.Fog(BG, 7, 14);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
+const key = new THREE.DirectionalLight('#fff1dc', 1.25);
+key.position.set(-2, 4, 2.5);
+scene.add(key);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.03, 40);
+const rig = new THREE.Group();      // moves the visitor in VR
+rig.add(camera);
+scene.add(rig);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 0.8; controls.maxDistance = 8; controls.maxPolarAngle = 1.62;
+function frameCamera() {            // all four figures fit the width of the window
+  camera.aspect = innerWidth / innerHeight;
+  const D = Math.PI / 180;
+  camera.fov = Math.max(46, Math.min(72, 2 * Math.atan(Math.tan(18 * D) / camera.aspect) / D));   // a phone held upright gets a wider lens
+  const half = Math.atan(Math.tan(camera.fov * D / 2) * camera.aspect);
+  const dist = Math.max(2.5, 1.8 / Math.tan(half) + 0.15);
+  controls.target.set(0, 0.88, -1.15);
+  camera.position.set(0, 0.88 + dist * 0.14, -1.15 + dist);
+  camera.updateProjectionMatrix();
+  controls.update();
+}
+frameCamera();
+
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const softDisc = (rgb, a) => canvasTexture(256, 256, (g) => {
+  const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  r.addColorStop(0, `rgba(${rgb},${a})`); r.addColorStop(0.45, `rgba(${rgb},${a * 0.7})`); r.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = r; g.fillRect(0, 0, 256, 256);
+});
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshBasicMaterial({ color: '#cbc1b4' }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const glow = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ map: softDisc('244,236,224', 0.9), transparent: true, depthWrite: false }));
+glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.002, -0.8);
+scene.add(glow);
+const shadowMat = new THREE.MeshBasicMaterial({ map: softDisc('70,48,34', 0.55), transparent: true, depthWrite: false });
+const columnMat = new THREE.MeshStandardMaterial({ color: '#e6dccb', roughness: 0.8 });
+
+// a strip of the plinth's own surface, so the name bends with it
+const label = (text) => new THREE.Mesh(new THREE.CylinderGeometry(0.2465, 0.2525, 0.11, 24, 1, true, -0.875, 1.75), new THREE.MeshBasicMaterial({
+  transparent: true, depthWrite: false, map: canvasTexture(1024, 256, (g, w, h) => {
+    g.fillStyle = '#4a2e20'; g.font = '700 150px -apple-system,"Segoe UI",Roboto,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2);
+  }) }));
+
+// Blender materials arrive with clearcoat and sheen, which are slow in a headset: the plain model looks nearly the same.
+const cache = new Map();
+function lighter(m) {
+  const k = [m.name, m.color.getHex(), m.vertexColors].join('|');
+  if (!cache.has(k)) {
+    const n = new THREE.MeshStandardMaterial({ name: m.name, color: m.color, vertexColors: m.vertexColors, side: m.side,
+      roughness: Math.max(0.18, m.roughness * (m.clearcoat > 0.3 ? 0.65 : 1)), metalness: m.metalness, emissive: m.emissive,
+      emissiveIntensity: Math.min(m.emissiveIntensity, /^(spark|trail)/.test(m.name) ? 3 : 0.8) });
+    cache.set(k, n);
+  }
+  return cache.get(k);
+}
+
+const figures = [];
+async function build() {
+  const loader = new GLTFLoader();
+  const files = await Promise.all(CAST.map((c) => loader.loadAsync(`m/${c.id}.glb`)));
+  files.forEach((g, i) => {
+    const c = CAST[i], a = (i - 1.5) * STEP * Math.PI / 180;
+    const stand = new THREE.Group();
+    stand.position.set(Math.sin(a) * ARC, 0, -Math.cos(a) * ARC);
+    stand.rotation.y = -a;                                   // face the visitor
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, COLUMN, 48), columnMat);
+    col.position.y = COLUMN / 2;
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), shadowMat);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.006;
+    const l = label(c.name); l.position.y = COLUMN - 0.14;
+    const body = g.scene;
+    body.scale.setScalar(SCALE); body.position.y = COLUMN;
+    body.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(lighter) : lighter(o.material); });
+    const spin = []; body.traverse((o) => { if (/_orbit_spin$|_moon_orbit$/.test(o.name)) spin.push(o); });
+    const actor = new THREE.Group();                         // everything but the plinth: this part hops
+    [...body.children].filter((o) => !/^Pedestal/.test(o.name)).forEach((o) => actor.add(o));
+    body.add(actor);
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.33, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.y = COLUMN + 0.36; hit.userData.i = i;
+    stand.add(col, sh, l, body, hit);
+    scene.add(stand);
+    figures.push({ ...c, stand, body, actor, spin, hit, hop: -1, phase: i * 1.7 });
+  });
+}
+
+function poke(ray) {
+  const h = ray.intersectObjects(figures.map((f) => f.hit), false)[0];
+  if (h) { const f = figures[h.object.userData.i]; if (f.hop < 0) f.hop = 0; return true; }
+  return false;
+}
+const ray = new THREE.Raycaster();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  poke(ray);
+});
+
+// headset: controllers and hands, ray plus trigger or pinch
+const m4 = new THREE.Matrix4();
+const cmf = new XRControllerModelFactory(), hmf = new XRHandModelFactory();
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i);
+  c.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -0.03), new THREE.Vector3(0, 0, -1.6)]),
+    new THREE.LineBasicMaterial({ color: '#4a2e20', transparent: true, opacity: 0.45 })));
+  c.addEventListener('select', () => {
+    m4.identity().extractRotation(c.matrixWorld);
+    ray.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    ray.ray.direction.set(0, 0, -1).applyMatrix4(m4);
+    poke(ray);
+  });
+  const grip = renderer.xr.getControllerGrip(i); grip.add(cmf.createControllerModel(grip));
+  const hand = renderer.xr.getHand(i); hand.add(hmf.createHandModel(hand, 'mesh'));
+  rig.add(c, grip, hand);
+}
+// left stick walks, right stick turns by 30 degrees around the head
+let snapped = false;
+const head = new THREE.Vector3(), fwd = new THREE.Vector3();
+function walk(dt) {
+  const s = renderer.xr.getSession(); if (!s) return;
+  for (const src of s.inputSources) {
+    const ax = src.gamepad && src.gamepad.axes; if (!ax || ax.length < 4) continue;
+    const x = ax[2], y = ax[3];
+    const cam = renderer.xr.getCamera();
+    if (src.handedness === 'left' && Math.hypot(x, y) > 0.15) {
+      cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+      rig.position.addScaledVector(fwd, -y * 1.4 * dt);
+      rig.position.x += -fwd.z * x * 1.4 * dt; rig.position.z += fwd.x * x * 1.4 * dt;
+      const r = Math.hypot(rig.position.x, rig.position.z); if (r > 5) rig.position.multiplyScalar(5 / r);
+    }
+    if (src.handedness === 'right') {
+      if (Math.abs(x) > 0.7 && !snapped) {
+        snapped = true;
+        cam.getWorldPosition(head); const a = -Math.sign(x) * Math.PI / 6;
+        rig.position.sub(head).applyAxisAngle(THREE.Object3D.DEFAULT_UP, a).add(head); rig.position.y = 0;
+        rig.rotation.y += a;
+      } else if (Math.abs(x) < 0.3) snapped = false;
+    }
+  }
+}
+
+const clock = new THREE.Clock();
+let t = 0;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05); t += dt;
+  for (const f of figures) {
+    for (const s of f.spin) s.rotation.y += dt * 2 * Math.PI / f.period;
+    let y = Math.sin(t * 2 + f.phase) * 0.012, r = 0;
+    if (f.hop >= 0) {
+      f.hop += dt / 1.1;
+      if (f.hop >= 1) f.hop = -1;
+      else { y += Math.abs(Math.sin(f.hop * Math.PI * 2)) * 0.3 * (1 - f.hop * 0.5); r = (1 - Math.cos(f.hop * Math.PI)) * Math.PI; }
+    }
+    f.actor.position.y = y; f.actor.rotation.y = r;
+  }
+  if (renderer.xr.isPresenting) walk(dt); else controls.update();
+  renderer.render(scene, camera);
+}
+
+renderer.xr.addEventListener('sessionstart', () => { controls.enabled = false; rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); });
+renderer.xr.addEventListener('sessionend', () => { controls.enabled = true; rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); frameCamera(); });
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight); frameCamera(); });
+
+const btn = VRButton.createButton(renderer);
+document.getElementById('hud').append(btn);
+const tidy = () => {
+  const s = btn.textContent;
+  if (s === 'ENTER VR') { btn.textContent = 'Войти в VR'; document.getElementById('hint').textContent = 'В шлеме подойди и обойди вокруг. Луч и курок или щипок: фигурка подпрыгнет'; }
+  else if (s === 'EXIT VR') btn.textContent = 'Выйти из VR';
+  else if (/NOT|NEEDS|AVAILABLE/.test(s)) btn.classList.add('off');
+};
+new MutationObserver(tidy).observe(btn, { childList: true, characterData: true, subtree: true }); tidy();
+
+try {
+  await build();
+  document.getElementById('load').classList.add('gone');
+  renderer.setAnimationLoop(tick);
+  window.__ready = { figures, renderer, rig, camera, controls };
+} catch (e) {
+  console.error(e);
+  document.getElementById('loadText').textContent = 'Не загрузилось. Проверь интернет и обнови страницу.';
+}
+</script>
+</body>
+</html>

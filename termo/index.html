@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Термо</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&display=swap">
+<style>
+/* Shared kit, identical in every Klesh mini app: iOS grouped look, Telegram theme, system type,
+   spacing 4/8/12/16/24, radii 12/16, segmented tabs, chips, disclosure chevrons, 44pt targets. */
+:root{
+  --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --muted:#6C6C70; --rule:rgba(60,60,67,.22);
+  --accent:#007AFF; --accent-text:#0062D1; --accent-fill:#0062D1; --on-accent:#FFFFFF;
+  --hot:#E0582F; --hot-text:#B93E0E; --hot-fill:#CC4516; --good:#248A3D; --good-text:#1D7333; --good-fill:#1A7F37; --wool:#B9A27C;
+  --seg:rgba(118,118,128,.12); --seg-on:#FFFFFF; --seg-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);
+  --display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
+  --body:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not(.tg){
+  --bg:#000000; --card:#1C1C1E; --ink:#FFFFFF; --muted:#AEAEB2; --rule:rgba(84,84,88,.65);
+  --accent:#0A84FF; --accent-text:#4DA3FF; --accent-fill:#0A6CD6; --on-accent:#FFFFFF;
+  --hot:#F07A52; --hot-text:#FF8F66; --good:#30D158; --good-text:#30D158; --wool:#C9B48E;
+  --seg:rgba(118,118,128,.24); --seg-on:#636366; --seg-shadow:none; color-scheme:dark}}
+/* Inside Telegram its theme wins: grouped background = secondary_bg, cards = section_bg. */
+html.tg{--bg:var(--tg-theme-secondary-bg-color,var(--tg-theme-bg-color));--card:var(--tg-theme-section-bg-color,var(--tg-theme-bg-color));
+  --ink:var(--tg-theme-text-color);--muted:color-mix(in srgb,var(--tg-theme-hint-color) 72%,var(--tg-theme-text-color));
+  --rule:var(--tg-theme-section-separator-color,color-mix(in srgb,var(--tg-theme-hint-color) 35%,transparent));
+  --accent:var(--tg-theme-button-color);--accent-text:color-mix(in srgb,var(--tg-theme-link-color) 75%,var(--tg-theme-text-color));
+  --accent-fill:color-mix(in srgb,var(--tg-theme-button-color) 82%,#000);--on-accent:var(--tg-theme-button-text-color);color-scheme:light}
+html.tg.tg-dark{--hot:#F07A52;--hot-text:#FF8F66;--good:#30D158;--good-text:#30D158;--wool:#C9B48E;
+  --seg:rgba(118,118,128,.24);--seg-on:#636366;--seg-shadow:none;color-scheme:dark}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 var(--body);-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+.app{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:16px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:calc(16px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(24px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)))}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent-text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+p{margin:0}
+.brand{font-family:var(--display);font-weight:900;text-transform:uppercase;line-height:.95;letter-spacing:.005em}
+.sub{color:var(--muted);font-size:15px;line-height:1.4;margin:8px 0 0}
+.note{font-size:15px;line-height:1.4;color:var(--muted);margin:0}
+.tag{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-text)}
+.tag.hot{color:var(--hot-text)}.tag.mix{color:var(--muted)}
+
+/* inset grouped card */
+.card{background:var(--card);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.card.main{box-shadow:inset 0 0 0 2px var(--accent)}
+
+/* segmented tabs: fit 393pt, scroll only inside the bar if they ever do not */
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);gap:2px;padding:2px;border-radius:12px;background:var(--seg);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{min-width:0;border:0;background:transparent;border-radius:10px;padding:0 10px;min-height:44px;
+  font-size:13px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;color:var(--ink)}
+.tabs button[aria-selected="true"]{background:var(--seg-on);box-shadow:var(--seg-shadow)}
+
+/* chips: pill links with a 44pt target */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;text-decoration:none;
+  font-size:15px;font-weight:600;color:var(--accent-text);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:44px;padding:0 20px;border:0;border-radius:999px;
+  background:var(--accent-fill);color:var(--on-accent);font-size:17px;font-weight:600;text-decoration:none}
+.lnk{display:inline-flex;align-items:center;align-self:flex-start;min-height:44px;color:var(--accent-text);text-decoration:none;font-size:17px}
+
+/* disclosure: chevron instead of the native triangle */
+details>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;font-weight:600;font-size:17px}
+details>summary::-webkit-details-marker{display:none}
+details>summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 4px 0 0;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+details[open]>summary::after{transform:rotate(-135deg);margin-top:5px}
+@media (prefers-reduced-motion:reduce){details>summary::after{transition:none}}
+
+/* Thermal base layers: three tabs of product cards with photos, budget to best. */
+.app{gap:16px}
+.brand{font-size:40px}
+.sub{margin-top:6px}
+h2{font-family:var(--display);font-weight:900;font-size:26px;text-transform:uppercase;margin:0;line-height:1}
+.tabs{position:-webkit-sticky;position:sticky;top:8px;z-index:5;background:color-mix(in srgb,var(--bg) 70%,var(--seg));-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+.tabs button{font-size:15px}
+.panel{display:flex;flex-direction:column;gap:12px}
+
+/* three kits */
+.kits{background:var(--card);border-radius:16px;padding:4px 16px}
+.kit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-top:.5px solid var(--rule)}
+.kit:first-child{border-top:0}
+.kit .k{grid-column:1/-1}
+.kit span{font-size:15px;color:var(--muted);line-height:1.35}
+.kit b{font-family:var(--display);font-weight:900;font-size:22px;line-height:1;white-space:nowrap;align-self:end;font-variant-numeric:tabular-nums}
+
+.tier{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:1px solid currentColor;line-height:1.4}
+.t-top{color:var(--hot-text)}.t-mid{color:var(--accent-text)}.t-low{color:var(--good-text)}
+
+/* product card */
+.item{gap:12px}
+.head{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:start}
+.ph{width:112px;aspect-ratio:5/6;border-radius:12px;background:#fff;overflow:hidden;display:grid;place-items:center;box-shadow:inset 0 0 0 .5px var(--rule)}
+.ph img{width:100%;height:100%;object-fit:contain;display:block}
+.hd{display:flex;flex-direction:column;gap:6px;min-width:0}
+.chipline{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.use{font-size:12px;color:var(--muted);background:var(--seg);border-radius:999px;padding:2px 8px;line-height:1.4}
+.item h3{font-size:17px;font-weight:600;line-height:1.25;margin:0;overflow-wrap:anywhere}
+.mat{font-size:13px;color:var(--muted);line-height:1.35}
+.pr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
+.price{background:var(--hot-fill);color:#fff;font-family:var(--display);font-weight:900;font-size:22px;line-height:1.1;padding:4px 10px 2px;border-radius:4px;transform:rotate(-2deg);white-space:nowrap}
+.flag{font-size:12px;font-weight:600;color:var(--hot-text);border:1px dashed currentColor;border-radius:4px;padding:1px 6px;line-height:1.4}
+.verdict{font-size:15px;line-height:1.4}
+.facts{margin:0;display:grid;gap:0;border-top:.5px solid var(--rule)}
+.facts div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:.5px solid var(--rule)}
+.facts dt{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;line-height:1.5}
+.facts dd{margin:0;font-size:15px;line-height:1.35;min-width:0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acts .btn{font-size:16px}
+.alt{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;text-decoration:none;font-size:15px;font-weight:600;color:var(--accent-text);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+
+/* how to choose */
+.how{background:var(--card);border-radius:16px;padding:0 16px}
+.how p{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;padding:12px 0;border-top:.5px solid var(--rule);font-size:15px;line-height:1.4}
+.how p:first-child{border-top:0}
+.how i{font-style:normal;font-family:var(--display);font-weight:900;font-size:24px;line-height:1;color:var(--hot)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">Термо</div>
+    <p class="sub">Носки, верх и низ под зимние горы: от бюджета до лучшего. Верх и низ в размере M, носки под 43.</p>
+  </header>
+
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2>Три набора</h2>
+    <div class="kits">
+      <div class="kit"><div class="k"><span class="tier t-low">бюджет</span></div><span>Wedze BL 500 верх и низ, носки Brubeck Trekking Merino</span><b>≈ 195 zł</b></div>
+      <div class="kit"><div class="k"><span class="tier t-mid">середина</span></div><span>Simond MT500 merino, низ Brubeck Active Merino, носки Smartwool Hike</span><b>≈ 565 zł</b></div>
+      <div class="kit"><div class="k"><span class="tier t-top">лучшее</span></div><span>Icebreaker 200 Oasis, низ Smartwool Classic Thermal, носки Darn Tough</span><b>≈ 810 zł</b></div>
+    </div>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-socks" aria-selected="true" aria-controls="p-socks">Носки</button>
+    <button role="tab" id="t-top" aria-selected="false" aria-controls="p-top">Верх</button>
+    <button role="tab" id="t-bottom" aria-selected="false" aria-controls="p-bottom">Низ</button>
+  </div>
+
+  <section id="p-socks" role="tabpanel" aria-labelledby="t-socks" class="panel">
+    <p class="note">Под 43: Darn Tough L, Smartwool L, Brubeck L (42–44), Injinji M (40,5–44). Нужны две пары: одна на тебе, одна сухая в рюкзаке.</p>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/s-brubeck-trekking.jpg" alt="Носки Brubeck Trekking Merino" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-low">бюджет</span><span class="use">горы зимой</span></div>
+          <h3>Brubeck Trekking Merino</h3>
+          <p class="mat">57% меринос, полиамид, полипропилен с серебром</p>
+          <div class="pr"><span class="price">74,99 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Польский мериносовый носок с плотной стопой. Самый дешёвый нормальный вариант для зимнего похода.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>L (42–44) есть, по 45–64 пары в цвете</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет, обычная цена (на Ceneo 73,49)</dd></div>
+        <div><dt>Пощупать</dt><dd>Brubeck продаёт 8a.pl в Galeria Solvay, носки в зале уточнить</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://brubeck.pl/produkt/skarpety-meskie-trekking-merino/">brubeck.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/s-injinji-minicrew.jpg" alt="Носки с пальцами Injinji Outdoor Midweight Mini-Crew Wool" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">барефуты</span></div>
+          <h3>Injinji Outdoor Midweight Mini-Crew Wool</h3>
+          <p class="mat">около 70% меринос, с пальцами, чуть выше щиколотки</p>
+          <div class="pr"><span class="price">78,19 zł</span><span class="flag">размер не проверен</span></div>
+        </div>
+      </div>
+      <p class="verdict">Носок с пальцами под барефуты: пальцы не трутся и свободно раскрываются в широком носке. Для мороза в рюкзак нужна ещё пара потеплее.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M (40,5–44). Наличие в 8a.pl не проверить; запас: gramino.pl, M за 110,70</dd></div>
+        <div><dt>Цена</dt><dd>цена как на Black Friday, минимум на Ceneo</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay: спросить, есть ли в зале</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/skarpety-merino-injinji-outdoor-midweight-mini-crew-wool-slate">8a.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/s-bridgedale-hike.jpg" alt="Носки Bridgedale Hike Midweight Merino Performance Boot" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">горы, межсезонье</span></div>
+          <h3>Bridgedale Hike Midweight Merino Performance Boot</h3>
+          <p class="mat">44% шерсть (из неё 18% меринос), 38% нейлон, 17% полипропилен</p>
+          <div class="pr"><span class="price">94,49 zł</span><span class="flag">размер не проверен</span></div>
+        </div>
+      </div>
+      <p class="verdict">Прочный носок средней толщины. Шерсти меньше половины, поэтому сохнет быстрее, но греет слабее мериносовых.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>43 на границе M и L: сверь с таблицей в 8a.pl, наличие не проверено</dd></div>
+        <div><dt>Цена</dt><dd>данных о 30-дневном минимуме нет</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay: спросить</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/skarpety-trekkingowe-bridgedale-hike-mid-merino-p-boot-black">8a.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/s-smartwool-hike.jpg" alt="Носки Smartwool Hike Full Cushion Crew" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">горы зимой</span></div>
+          <h3>Smartwool Hike Full Cushion Crew</h3>
+          <p class="mat">64% меринос, 34% нейлон, 2% эластан, полная амортизация</p>
+          <div class="pr"><span class="price">111,20 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Толстый мягкий носок с высоким бортом: тепло в зимних ботинках за разумные деньги.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>L (от 42) есть, цвет chestnut</dd></div>
+        <div><dt>Цена</dt><dd>скидка настоящая: ниже минимума за 30 дней (118,15)</dd></div>
+        <div><dt>Пощупать</dt><dd>вживую в Кракове не нашёл, 30 дней на возврат</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://www.movemore.pl/products/smartwool-hike-full-cushion-crew-skarpety-trekkingowe-unisex-rozmiar-l-chestnut">movemore.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/s-darntough-hiker.jpg" alt="Носки Darn Tough Hiker Micro Crew Midweight" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">горы круглый год</span></div>
+          <h3>Darn Tough Hiker Micro Crew Midweight</h3>
+          <p class="mat">61% меринос, 36% нейлон, 3% эластан, чуть выше щиколотки</p>
+          <div class="pr"><span class="price">158,60 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Эталон: держат форму годами, пожизненная гарантия, протрёшь и поменяют. Средняя толщина.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>L (43–45,5) есть в gramino.pl, denim осталось мало. В Sportano L нет ни в одном цвете</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет, это обычная цена</dd></div>
+        <div><dt>Пощупать</dt><dd>вживую в Кракове не нашёл, 30 дней на возврат</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://gramino.pl/p/darn-tough-hiker-micro-crew-midweight-mens">gramino.pl</a><a class="alt" href="https://sportano.pl/p/1082573/skarpety-meskie-darn-tough-hiker-micro-crew-olive">Sportano, 159,99 (L нет)</a></div>
+    </article>
+  </section>
+  <section id="p-top" role="tabpanel" aria-labelledby="t-top" class="panel" hidden>
+    <p class="note">Лонгсливы, размер M. Сначала дешёвое, потом лучшее.</p>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-wedze-bl500.jpg" alt="Термофутболка Wedze BL 500" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-low">бюджет</span><span class="use">лыжи, прогулки</span></div>
+          <h3>Decathlon Wedze BL 500</h3>
+          <p class="mat">91% полиэстер, 9% эластан, начёс, 210 г/м²</p>
+          <div class="pr"><span class="price">≈ 60 zł</span><span class="flag">цена не проверена</span></div>
+        </div>
+      </div>
+      <p class="verdict">Начёсанная синтетика: тепло и сохнет быстро, но пахнет уже через день. Хорошо на лыжи и в город.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M: наличие не проверено</dd></div>
+        <div><dt>Цена</dt><dd>цена по поиску, сайт Decathlon не открылся</dd></div>
+        <div><dt>Пощупать</dt><dd>Decathlon al. Pokoju 46, Zakopiańska 62a или Bronowice</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://www.decathlon.pl/p/koszulka-termoaktywna-narciarska-meska-wedze-bl-500/_/R-p-340497">decathlon.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-simond-mt500.jpg" alt="Мериносовый лонгслив Simond MT500" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">горы зимой</span></div>
+          <h3>Decathlon Simond MT500 Merino</h3>
+          <p class="mat">100% меринос, 190 г/м²</p>
+          <div class="pr"><span class="price">≈ 250 zł</span><span class="flag">цена не проверена</span></div>
+        </div>
+      </div>
+      <p class="verdict">Чистый меринос, который можно померить сегодня. Не пахнет несколько дней, в мороз только под флис.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M: наличие не проверено</dd></div>
+        <div><dt>Цена</dt><dd>обычно 249,99, на акциях бывал 169,99: если увидишь дешевле 200, бери</dd></div>
+        <div><dt>Пощупать</dt><dd>Decathlon al. Pokoju 46, Zakopiańska 62a или Bronowice</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://www.decathlon.pl/p/koszulka-z-dlugim-rekawem-meska-simond-mt500-merino/_/R-p-11829">decathlon.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-brubeck-activewool.jpg" alt="Лонгслив Brubeck Active Wool" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">горы, каждый день</span></div>
+          <h3>Brubeck Active Wool</h3>
+          <p class="mat">41% меринос, 56% полиамид, 185 г/м², бесшовный</p>
+          <div class="pr"><span class="price">243,99 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Смесь мериноса с полиамидом: прочнее чистой шерсти, не колется, сидит плотно.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M есть: тёмно-синий 6 шт, графит 15 шт, чёрного нет</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет; в lifeaid.pl 219, но только L и больше</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay, Brubeck в зале есть</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://brubeck.pl/produkt/koszulka-meska-welniana-z-dlugim-rekawem-active-wool/">brubeck.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-icebreaker-200.jpg" alt="Мериносовый лонгслив Icebreaker 200 Oasis Crewe" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">горы круглый год</span></div>
+          <h3>Icebreaker 200 Oasis LS Crewe</h3>
+          <p class="mat">100% меринос, 200 г/м²</p>
+          <div class="pr"><span class="price">289,74 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Классика базового слоя: мягкий меринос средней толщины, носится с осени до весны.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>в 8a.pl (тёмно-синий) M не проверить; в Sportano чёрный M есть за 359,99</dd></div>
+        <div><dt>Цена</dt><dd>в Sportano на Black Friday было 246,49, сейчас дороже</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay: спросить</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/bluza-termoaktywna-icebreaker-200-oasis-l-s-crewe-m-navy">8a.pl, 289,74</a><a class="alt" href="https://sportano.pl/p/129086/bluza-termoaktywna-meska-icebreaker-200-oasis-crewe-black">Sportano, M есть</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-smartwool-thermal.jpg" alt="Лонгслив Smartwool Classic Thermal Merino" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">мороз, стоянки</span></div>
+          <h3>Smartwool Classic Thermal Merino Crew</h3>
+          <p class="mat">100% меринос, 250 г/м²</p>
+          <div class="pr"><span class="price">379,99 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Самый тёплый верх на странице: на мороз, ночёвку в приюте и медленный ход.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>в 8a.pl (winter moss) M не проверить; в Sportano двухцветный M есть за 429,99</dd></div>
+        <div><dt>Цена</dt><dd>данных о 30-дневном минимуме нет</dd></div>
+        <div><dt>Пощупать</dt><dd>вживую в Кракове не нашёл</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/bluza-smartwool-classic-thermal-merino-base-layer-crew-boxed-winter-moss">8a.pl, 379,99</a><a class="alt" href="https://sportano.pl/p/1016756/bluza-termoaktywna-meska-smartwool-classic-thermal-merino-base-layer-colorblock-crew-boxed-mink-charcoal">Sportano, M есть</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/t-ortovox-230.jpg" alt="Лонгслив Ortovox 230 Competition" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">активный ход, скитур</span></div>
+          <h3>Ortovox 230 Competition Long Sleeve</h3>
+          <p class="mat">57% меринос, 41% полиамид, 2% эластан, 230 г/м²</p>
+          <div class="pr"><span class="price">439,99 zł</span><span class="flag">размер не проверен</span></div>
+        </div>
+      </div>
+      <p class="verdict">Технический слой: рубчик держит тепло и быстро отводит пот, сидит как вторая кожа. Дорого, но очень прочно.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M в 8a.pl не проверить; mtbiker.pl предлагает M за 489</dd></div>
+        <div><dt>Цена</dt><dd>данных о 30-дневном минимуме нет</dd></div>
+        <div><dt>Пощупать</dt><dd>вживую в Кракове не нашёл</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/bluza-termoaktywna-ortovox-230-competition-long-sleeve-black-raven">8a.pl</a></div>
+    </article>
+  </section>
+  <section id="p-bottom" role="tabpanel" aria-labelledby="t-bottom" class="panel" hidden>
+    <p class="note">Легинсы и кальсоны, размер M. Сначала дешёвое, потом лучшее.</p>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-wedze-bl500.jpg" alt="Термолегинсы Wedze BL 500" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-low">бюджет</span><span class="use">лыжи, прогулки</span></div>
+          <h3>Decathlon Wedze BL 500</h3>
+          <p class="mat">91% полиэстер, 9% эластан, начёс</p>
+          <div class="pr"><span class="price">≈ 60 zł</span><span class="flag">цена не проверена</span></div>
+        </div>
+      </div>
+      <p class="verdict">Пара к верху BL 500: дёшево и тепло. Для многодневного похода лучше шерсть.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M: наличие не проверено</dd></div>
+        <div><dt>Цена</dt><dd>цена по поиску, сайт Decathlon не открылся</dd></div>
+        <div><dt>Пощупать</dt><dd>Decathlon al. Pokoju 46, Zakopiańska 62a или Bronowice</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://www.decathlon.pl/p/legginsy-termoaktywne-narciarskie-meskie-wedze-bl-500/_/R-p-340509">decathlon.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-brubeck-extremethermo.jpg" alt="Термоштаны Brubeck Extreme Thermo" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-low">бюджет</span><span class="use">мороз без шерсти</span></div>
+          <h3>Brubeck Extreme Thermo</h3>
+          <p class="mat">63% полиамид, 35% полипропилен, 2% эластан, 225 г/м²</p>
+          <div class="pr"><span class="price">162,49 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Плотная тёплая синтетика для мороза: теплее Wedze, сохнет за час.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M есть: чёрный 26 шт, тёмно-синий 7, серый 6</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет, обычная цена</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay, Brubeck в зале есть</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://brubeck.pl/produkt/spodnie-meskie-extreme-thermo-z-dluga-nogawka-do-sportow-zimowych/">brubeck.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-brubeck-activewool.jpg" alt="Термоштаны Brubeck Active Wool" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">горы зимой</span></div>
+          <h3>Brubeck Active Wool</h3>
+          <p class="mat">41% меринос, 56% полиамид, 185 г/м²</p>
+          <div class="pr"><span class="price">183,49 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Универсальный низ на зиму: шерсть греет, полиамид держит форму. Пара к верху Active Wool.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M есть: чёрный 21 шт</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет, обычная цена</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay, Brubeck в зале есть</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://brubeck.pl/produkt/spodnie-meskie-z-welny-merino-active-wool/">brubeck.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-brubeck-activemerino.jpg" alt="Термоштаны Brubeck Active Merino" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-mid">середина</span><span class="use">активный ход</span></div>
+          <h3>Brubeck Active Merino</h3>
+          <p class="mat">70% меринос, 30% полиамид, 147 г/м²</p>
+          <div class="pr"><span class="price">203 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Больше шерсти, но тоньше: лучше для подъёма, чем для стоянки. Новая модель 2026 года.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M есть: чёрный 33 шт, зелёный 20, графит 9</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет, обычная цена</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay: спросить</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://brubeck.pl/produkt/welniane-spodnie-meskie-active-merino/">brubeck.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-icebreaker-200.jpg" alt="Термолегинсы Icebreaker 200 Oasis" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">горы круглый год</span></div>
+          <h3>Icebreaker 200 Oasis Leggings</h3>
+          <p class="mat">100% меринос, 200 г/м²</p>
+          <div class="pr"><span class="price">340,09 zł</span><span class="flag">размер не проверен</span></div>
+        </div>
+      </div>
+      <p class="verdict">Пара к верху Icebreaker: мягкие, не пахнут, тёплые без лишней толщины.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M в 8a.pl не проверить; в Sportano M нет</dd></div>
+        <div><dt>Цена</dt><dd>в Sportano 379,99</dd></div>
+        <div><dt>Пощупать</dt><dd>8a.pl Galeria Solvay: спросить</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://8a.pl/legginsy-termoaktywne-icebreaker-200-oasis-leggings-black-monsoon">8a.pl</a></div>
+    </article>
+    <article class="card item">
+      <div class="head">
+        <div class="ph"><img src="img/b-smartwool-thermal.jpg" alt="Термоштаны Smartwool Classic Thermal Merino" loading="lazy" decoding="async"></div>
+        <div class="hd">
+          <div class="chipline"><span class="tier t-top">лучшее</span><span class="use">мороз, стоянки</span></div>
+          <h3>Smartwool Classic Thermal Merino Bottom</h3>
+          <p class="mat">100% меринос, 250 г/м²</p>
+          <div class="pr"><span class="price">359,99 zł</span></div>
+        </div>
+      </div>
+      <p class="verdict">Самый тёплый низ на странице, и размер точно есть: на мороз и ночёвку в приюте.</p>
+      <dl class="facts">
+        <div><dt>Размер</dt><dd>M есть (чёрные)</dd></div>
+        <div><dt>Цена</dt><dd>скидки нет; укороченная 3/4 версия в 8a.pl за 341,99</dd></div>
+        <div><dt>Пощупать</dt><dd>вживую в Кракове не нашёл, 30 дней на возврат</dd></div>
+      </dl>
+      <div class="acts"><a class="btn" href="https://sportano.pl/p/22688/spodnie-termoaktywne-meskie-smartwool-classic-thermal-merino-baselayer-boxed-black">Sportano</a></div>
+    </article>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2>Как выбрать</h2>
+    <div class="how">
+      <p><i>1</i><span>Меринос греет даже влажным и не пахнет несколько дней. Синтетика дешевле, прочнее и сохнет быстрее.</span></p>
+      <p><i>2</i><span>Плотность: около 150 г/м² для активного хода, 200 на все случаи, 250 для мороза и стоянок.</span></p>
+      <p><i>3</i><span>Сидит плотно, как вторая кожа: зазор между телом и тканью не греет.</span></p>
+      <p><i>4</i><span>В зал и на боулдеринг термо не нужно: хватит тонкой синтетической футболки.</span></p>
+    </div>
+  </section>
+
+  <div class="chips"><a href="../socks/">Подробно про носки</a><a href="../gear/">Где мерить и слои</a></div>
+
+  <p class="note">Цены на 16.12.2026: brubeck.pl, Sportano, movemore.pl и gramino.pl проверены на сайтах, 8a.pl через Ceneo. Сайты Decathlon и 8a.pl закрыты проверкой Cloudflare: цены Decathlon по поиску, размеры там не проверены. Цены зависят от цвета.</p>
+</div>
+<script>
+var tg=window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.platform!=='unknown'?window.Telegram.WebApp:null;
+if(tg){var R=document.documentElement;R.classList.add('tg');tg.ready();tg.expand();
+ var sch=function(){R.classList.toggle('tg-dark',tg.colorScheme==='dark');};sch();
+ try{tg.onEvent('themeChanged',sch);tg.setHeaderColor('secondary_bg_color');tg.setBackgroundColor('secondary_bg_color');}catch(e){}
+ try{tg.BackButton.show();tg.BackButton.onClick(function(){location.href='../';});}catch(e){}}
+document.addEventListener('click',function(e){var a=e.target.closest('a[href^="http"]');if(a&&tg){e.preventDefault();tg.openLink(a.href);}});
+var tabs=[].slice.call(document.querySelectorAll('[role=tab]'));
+function show(id,scroll){tabs.forEach(function(b){var on=b.id==='t-'+id;b.setAttribute('aria-selected',on);document.getElementById('p-'+b.id.slice(2)).hidden=!on;});
+ try{history.replaceState(null,'','#'+id);}catch(e){}
+ if(scroll){var t=document.querySelector('.tabs');if(t.getBoundingClientRect().top<0)window.scrollTo(0,t.offsetTop-8);}}
+tabs.forEach(function(b){b.addEventListener('click',function(){show(b.id.slice(2),true);});});
+var h=location.hash.slice(1);if(['socks','top','bottom'].indexOf(h)>=0)show(h,false);
+</script>
+</body>
+</html>
